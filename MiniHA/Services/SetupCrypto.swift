@@ -12,10 +12,10 @@ enum SetupCrypto {
             iterations: payload.iterations
         )
         guard let sealed = try? AES.GCM.SealedBox(combined: payload.iv + payload.data),
-              let plaintext = try? AES.GCM.open(sealed, using: key) else {
+              let plaintext = try? AES.GCM.open(sealed, using: key),
+              let json = String(data: plaintext, encoding: .utf8) else {
             throw SetupError.wrongPassphrase
         }
-        let json = String(decoding: plaintext, as: UTF8.self)
         guard case .connection(let connection) = try HAConnection.parsePayload(json) else {
             throw SetupError.invalidPayload
         }

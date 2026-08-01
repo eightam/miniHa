@@ -85,10 +85,11 @@ extension HAConnection {
         if trimmed.lowercased().hasPrefix("miniha://") {
             guard let components = URLComponents(string: trimmed),
                   let encoded = components.queryItems?.first(where: { $0.name == "c" })?.value,
-                  let data = Data(base64URLEncoded: encoded) else {
+                  let data = Data(base64URLEncoded: encoded),
+                  let decoded = String(data: data, encoding: .utf8) else {
                 throw SetupError.invalidPayload
             }
-            jsonString = String(decoding: data, as: UTF8.self)
+            jsonString = decoded
         } else if trimmed.hasPrefix("{") {
             jsonString = trimmed
         } else {

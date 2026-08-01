@@ -36,10 +36,10 @@ enum WebViewScripts {
             return nil
         }
 
-        guard let data = try? JSONSerialization.data(withJSONObject: tokens) else {
+        guard let data = try? JSONSerialization.data(withJSONObject: tokens),
+              let json = String(data: data, encoding: .utf8) else {
             return nil
         }
-        let json = String(decoding: data, as: UTF8.self)
 
         return tokenTemplate
             .replacingOccurrences(of: "__TOKENS__", with: json)
