@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>miniHA — Setup QR Generator</title>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f2f2f7; --card: #ffffff; --text: #1c1c1e; --muted: #6e6e73;
+    --accent: #03a9f4; --border: rgba(0,0,0,0.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #000; --card: #1c1c1e; --text: #f2f2f7; --muted: #98989e; --border: rgba(255,255,255,0.1); }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex; justify-content: center;
+  }
+  main { width: 100%; max-width: 520px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  p.hint { color: var(--muted); font-size: 14px; margin: 0 0 20px; }
+  .card { background: var(--card); border-radius: 16px; padding: 20px; margin-bottom: 16px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 14px 0 4px; }
+  label:first-child { margin-top: 0; }
+  input[type=text], input[type=password], select {
+    width: 100%; padding: 10px 12px; font-size: 15px; color: var(--text);
+    background: var(--bg); border: 1px solid var(--border); border-radius: 10px; outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  .row { display: flex; gap: 10px; align-items: center; margin-top: 14px; }
+  .row label { margin: 0; color: var(--text); font-size: 15px; }
+  button {
+    width: 100%; padding: 12px; margin-top: 8px; font-size: 16px; font-weight: 600;
+    color: #fff; background: var(--accent); border: none; border-radius: 12px; cursor: pointer;
+  }
+  button.secondary { background: transparent; color: var(--accent); font-weight: 500; }
+  #qr { display: flex; justify-content: center; padding: 12px; background: #fff; border-radius: 12px; }
+  #qr svg { width: 100%; max-width: 320px; height: auto; }
+  #link { word-break: break-all; font-family: ui-monospace, monospace; font-size: 12px; color: var(--muted); margin-top: 12px; }
+  #output { display: none; }
+  .warn { font-size: 12px; color: var(--muted); margin-top: 16px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<main>
+  <h1>miniHA Setup QR</h1>
+  <p class="hint">Everything runs locally in your browser — credentials are never sent anywhere.</p>
+
+  <div class="card">
+    <label for="name">Name</label>
+    <input type="text" id="name" placeholder="Home" value="Home">
+
+    <label for="local">Local URL</label>
+    <input type="text" id="local" placeholder="http://homeassistant.local:8123">
+
+    <label for="remote">Remote URL (optional)</label>
+    <input type="text" id="remote" placeholder="https://example.ui.nabu.casa">
+
+    <label for="authtype">Authentication</label>
+    <select id="authtype">
+      <option value="token">Long-lived access token (recommended)</option>
+      <option value="password">Username &amp; password</option>
+    </select>
+
+    <div id="auth-token">
+      <label for="token">Access token</label>
+      <input type="password" id="token" placeholder="eyJhbGciOi…">
+    </div>
+    <div id="auth-password" style="display:none">
+      <label for="user">Username</label>
+      <input type="text" id="user" autocomplete="off">
+      <label for="pass">Password</label>
+      <input type="password" id="pass" autocomplete="off">
+    </div>
+
+    <label for="dashboard">Dashboard path</label>
+    <input type="text" id="dashboard" placeholder="/lovelace/home">
+
+    <div class="row"><input type="checkbox" id="hide_header"><label for="hide_header">Hide header</label></div>
+    <div class="row"><input type="checkbox" id="hide_sidebar" checked><label for="hide_sidebar">Hide sidebar</label></div>
+    <div class="row"><input type="checkbox" id="minimal_theme" checked><label for="minimal_theme">Minimal theme</label></div>
+
+    <label for="passphrase">Passphrase (recommended — encrypts the code)</label>
+    <input type="password" id="passphrase" autocomplete="off" placeholder="Leave empty for an unencrypted code">
+
+    <button id="generate">Generate QR Code</button>
+  </div>
+
+  <div class="card" id="output">
+    <div id="qr"></div>
+    <div id="link"></div>
+    <button class="secondary" id="copy">Copy Setup Link</button>
+  </div>
+
+  <p class="warn">
+    With a passphrase, the code is encrypted (AES-256-GCM, PBKDF2 key
+    derivation) and useless without it — miniHA asks for the passphrase once
+    when the code is scanned. Without a passphrase, anyone who scans the code
+    gains access to your Home Assistant. Either way, prefer a dedicated user
+    with limited permissions.
+  </p>
+</main>
+<script>
+  var authtype = document.getElementById("authtype");
+  authtype.addEventListener("change", function () {
+    document.getElementById("auth-token").style.display = authtype.value === "token" ? "" : "none";
+    document.getElementById("auth-password").style.display = authtype.value === "password" ? "" : "none";
+  });
+
+  function value(id) { return document.getElementById(id).value.trim(); }
+  function checked(id) { return document.getElementById(id).checked; }
+
+  function base64url(text) {
+    var bytes = new TextEncoder().encode(text);
+    var binary = "";
+    bytes.forEach(function (b) { binary += String.fromCharCode(b); });
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  // AES-256-GCM with a PBKDF2-SHA256 derived key; mirrors SetupCrypto in the app.
+  async function encryptPayload(json, passphrase) {
+    var encoder = new TextEncoder();
+    var salt = crypto.getRandomValues(new Uint8Array(16));
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    var iterations = 310000;
+    var keyMaterial = await crypto.subtle.importKey(
+      "raw", encoder.encode(passphrase), "PBKDF2", false, ["deriveKey"]);
+    var key = await crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: salt, iterations: iterations, hash: "SHA-256" },
+      keyMaterial, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+    var ciphertext = new Uint8Array(
+      await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, key, encoder.encode(json)));
+    return {
+      v: 1,
+      enc: "aes-256-gcm",
+      kdf: "pbkdf2-sha256",
+      iter: iterations,
+      salt: base64urlBytes(salt),
+      iv: base64urlBytes(iv),
+      data: base64urlBytes(ciphertext)
+    };
+  }
+
+  function base64urlBytes(bytes) {
+    var binary = "";
+    bytes.forEach(function (b) { binary += String.fromCharCode(b); });
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  var currentLink = "";
+  document.getElementById("generate").addEventListener("click", async function () {
+    var payload = { v: 1, name: value("name") || "Home" };
+    if (value("local")) payload.local = value("local");
+    if (value("remote")) payload.remote = value("remote");
+    if (!payload.local && !payload.remote) { alert("Enter at least one URL."); return; }
+    if (authtype.value === "token") {
+      if (!value("token")) { alert("Enter an access token."); return; }
+      payload.token = value("token");
+    } else {
+      if (!value("user") || !value("pass")) { alert("Enter username and password."); return; }
+      payload.user = value("user");
+      payload.pass = value("pass");
+    }
+    if (value("dashboard")) payload.dashboard = value("dashboard");
+    payload.hide_header = checked("hide_header");
+    payload.hide_sidebar = checked("hide_sidebar");
+    payload.minimal_theme = checked("minimal_theme");
+
+    var passphrase = document.getElementById("passphrase").value;
+    if (passphrase) {
+      if (!(crypto.subtle && crypto.subtle.encrypt)) {
+        alert("This browser does not support WebCrypto; open the page from a file or https URL.");
+        return;
+      }
+      payload = await encryptPayload(JSON.stringify(payload), passphrase);
+    }
+
+    currentLink = "miniha://setup?c=" + base64url(JSON.stringify(payload));
+
+    var qr = qrcode(0, "M");
+    qr.addData(currentLink);
+    qr.make();
+    document.getElementById("qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 4 });
+    document.getElementById("link").textContent = currentLink;
+    document.getElementById("output").style.display = "";
+  });
+
+  document.getElementById("copy").addEventListener("click", function () {
+    navigator.clipboard.writeText(currentLink);
+  });
+</script>
+</body>
+</html>
