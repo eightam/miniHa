@@ -40,6 +40,8 @@ enum SetupError: LocalizedError {
     case invalidPayload
     case missingURL
     case missingCredentials
+    case unsupportedEncryption
+    case wrongPassphrase
 
     var errorDescription: String? {
         switch self {
@@ -49,42 +51,81 @@ enum SetupError: LocalizedError {
             return "The setup code does not contain a Home Assistant URL."
         case .missingCredentials:
             return "The setup code does not contain credentials (token or username/password)."
+        case .unsupportedEncryption:
+            return "This setup code uses an encryption format this version does not understand."
+        case .wrongPassphrase:
+            return "Wrong passphrase. Please try again."
         }
     }
 }
 
+/// An encrypted setup payload: AES-256-GCM with a PBKDF2-SHA256 derived key.
+struct EncryptedSetupPayload: Equatable, Identifiable {
+    let iterations: Int
+    let salt: Data
+    let iv: Data
+    let data: Data
+
+    var id: String { (salt + iv).base64EncodedString() }
+}
+
+enum SetupPayload {
+    case connection(HAConnection)
+    case encrypted(EncryptedSetupPayload)
+}
+
 extension HAConnection {
     /// Parses a setup payload. Accepts either a `miniha://setup?c=<base64url>`
-    /// link or the raw JSON object itself (both work as QR content).
-    static func parse(_ raw: String) throws -> HAConnection {
+    /// link or the raw JSON object itself (both work as QR content). The JSON
+    /// is either the connection itself or an encrypted envelope around it.
+    static func parsePayload(_ raw: String) throws -> SetupPayload {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let jsonString: String
         if trimmed.lowercased().hasPrefix("miniha://") {
             guard let components = URLComponents(string: trimmed),
                   let encoded = components.queryItems?.first(where: { $0.name == "c" })?.value,
-                  let data = Data(base64URLEncoded: encoded),
-                  let decoded = String(data: data, encoding: .utf8) else {
+                  let data = Data(base64URLEncoded: encoded) else {
                 throw SetupError.invalidPayload
             }
-            jsonString = decoded
+            jsonString = String(decoding: data, as: UTF8.self)
         } else if trimmed.hasPrefix("{") {
             jsonString = trimmed
         } else {
             throw SetupError.invalidPayload
         }
 
-        guard let data = jsonString.data(using: .utf8),
-              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        let json = Data(jsonString.utf8)
+        guard let object = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any] else {
             throw SetupError.invalidPayload
         }
 
+        if object["enc"] != nil {
+            return .encrypted(try parseEncrypted(object))
+        }
+        return .connection(try parseConnection(object))
+    }
+
+    private static func parseEncrypted(_ object: [String: Any]) throws -> EncryptedSetupPayload {
+        guard (object["enc"] as? String) == "aes-256-gcm",
+              (object["kdf"] as? String) == "pbkdf2-sha256",
+              let iterations = object["iter"] as? Int,
+              iterations > 0, iterations <= 5_000_000,
+              let salt = (object["salt"] as? String).flatMap({ Data(base64URLEncoded: $0) }),
+              let iv = (object["iv"] as? String).flatMap({ Data(base64URLEncoded: $0) }),
+              let data = (object["data"] as? String).flatMap({ Data(base64URLEncoded: $0) }),
+              iv.count == 12, !data.isEmpty else {
+            throw SetupError.unsupportedEncryption
+        }
+        return EncryptedSetupPayload(iterations: iterations, salt: salt, iv: iv, data: data)
+    }
+
+    private static func parseConnection(_ object: [String: Any]) throws -> HAConnection {
         func string(_ keys: String...) -> String? {
             for key in keys {
-                if let value = object[key] as? String {
-                    let cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !cleaned.isEmpty { return cleaned }
-                }
+                guard let value = object[key] as? String else { continue }
+                let cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !cleaned.isEmpty { return cleaned }
             }
             return nil
         }
@@ -103,7 +144,7 @@ extension HAConnection {
             throw SetupError.missingCredentials
         }
 
-        let preference = string("prefer").flatMap(URLPreference.init(rawValue:)) ?? .auto
+        let preference = string("prefer").flatMap { URLPreference(rawValue: $0) } ?? .auto
 
         return HAConnection(
             name: string("name") ?? "Home",

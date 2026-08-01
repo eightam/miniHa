@@ -5,6 +5,9 @@ final class ConfigStore: ObservableObject {
     @Published private(set) var connection: HAConnection?
     @Published var setupError: String?
 
+    /// An encrypted setup payload waiting for its passphrase.
+    @Published private(set) var pendingEncrypted: EncryptedSetupPayload?
+
     private let account = "connection"
 
     private var encoder: JSONEncoder {
@@ -45,13 +48,32 @@ final class ConfigStore: ObservableObject {
     }
 
     /// Applies a setup payload from a scanned QR code or a miniha:// link.
+    /// Encrypted payloads are parked in `pendingEncrypted` until the user
+    /// supplies the passphrase via `applyEncrypted`.
     func handlePayload(_ raw: String) {
         do {
-            let parsed = try HAConnection.parse(raw)
-            save(parsed)
-            setupError = nil
+            switch try HAConnection.parsePayload(raw) {
+            case .connection(let parsed):
+                save(parsed)
+                setupError = nil
+            case .encrypted(let payload):
+                pendingEncrypted = payload
+            }
         } catch {
             setupError = error.localizedDescription
         }
+    }
+
+    /// Decrypts and applies the pending payload. Throws (leaving the payload
+    /// pending) when the passphrase is wrong, so the user can retry.
+    func applyEncrypted(_ payload: EncryptedSetupPayload, passphrase: String) throws {
+        let parsed = try SetupCrypto.decrypt(payload, passphrase: passphrase)
+        pendingEncrypted = nil
+        save(parsed)
+        setupError = nil
+    }
+
+    func cancelPendingDecryption() {
+        pendingEncrypted = nil
     }
 }

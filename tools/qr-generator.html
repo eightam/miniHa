@@ -84,6 +84,9 @@
     <div class="row"><input type="checkbox" id="hide_sidebar" checked><label for="hide_sidebar">Hide sidebar</label></div>
     <div class="row"><input type="checkbox" id="minimal_theme" checked><label for="minimal_theme">Minimal theme</label></div>
 
+    <label for="passphrase">Passphrase (recommended — encrypts the code)</label>
+    <input type="password" id="passphrase" autocomplete="off" placeholder="Leave empty for an unencrypted code">
+
     <button id="generate">Generate QR Code</button>
   </div>
 
@@ -94,9 +97,11 @@
   </div>
 
   <p class="warn">
-    Anyone who scans this code gains access to your Home Assistant with these
-    credentials. Prefer a dedicated user with limited permissions, and share
-    the code only with people you trust.
+    With a passphrase, the code is encrypted (AES-256-GCM, PBKDF2 key
+    derivation) and useless without it — miniHA asks for the passphrase once
+    when the code is scanned. Without a passphrase, anyone who scans the code
+    gains access to your Home Assistant. Either way, prefer a dedicated user
+    with limited permissions.
   </p>
 </main>
 <script>
@@ -116,8 +121,38 @@
     return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
 
+  // AES-256-GCM with a PBKDF2-SHA256 derived key; mirrors SetupCrypto in the app.
+  async function encryptPayload(json, passphrase) {
+    var encoder = new TextEncoder();
+    var salt = crypto.getRandomValues(new Uint8Array(16));
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    var iterations = 310000;
+    var keyMaterial = await crypto.subtle.importKey(
+      "raw", encoder.encode(passphrase), "PBKDF2", false, ["deriveKey"]);
+    var key = await crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: salt, iterations: iterations, hash: "SHA-256" },
+      keyMaterial, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+    var ciphertext = new Uint8Array(
+      await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, key, encoder.encode(json)));
+    return {
+      v: 1,
+      enc: "aes-256-gcm",
+      kdf: "pbkdf2-sha256",
+      iter: iterations,
+      salt: base64urlBytes(salt),
+      iv: base64urlBytes(iv),
+      data: base64urlBytes(ciphertext)
+    };
+  }
+
+  function base64urlBytes(bytes) {
+    var binary = "";
+    bytes.forEach(function (b) { binary += String.fromCharCode(b); });
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
   var currentLink = "";
-  document.getElementById("generate").addEventListener("click", function () {
+  document.getElementById("generate").addEventListener("click", async function () {
     var payload = { v: 1, name: value("name") || "Home" };
     if (value("local")) payload.local = value("local");
     if (value("remote")) payload.remote = value("remote");
@@ -134,6 +169,15 @@
     payload.hide_header = checked("hide_header");
     payload.hide_sidebar = checked("hide_sidebar");
     payload.minimal_theme = checked("minimal_theme");
+
+    var passphrase = document.getElementById("passphrase").value;
+    if (passphrase) {
+      if (!(crypto.subtle && crypto.subtle.encrypt)) {
+        alert("This browser does not support WebCrypto; open the page from a file or https URL.");
+        return;
+      }
+      payload = await encryptPayload(JSON.stringify(payload), passphrase);
+    }
 
     currentLink = "miniha://setup?c=" + base64url(JSON.stringify(payload));
 

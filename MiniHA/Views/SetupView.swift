@@ -40,18 +40,6 @@ struct SetupView: View {
                 store.handlePayload(code)
             }
         }
-        .alert("Setup Failed", isPresented: errorBinding) {
-            Button("OK") { store.setupError = nil }
-        } message: {
-            Text(store.setupError ?? "")
-        }
-    }
-
-    private var errorBinding: Binding<Bool> {
-        Binding(
-            get: { store.setupError != nil },
-            set: { if !$0 { store.setupError = nil } }
-        )
     }
 
     private func pasteLink() {

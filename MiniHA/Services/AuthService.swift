@@ -17,6 +17,12 @@ enum AuthError: LocalizedError {
     }
 }
 
+struct AuthTokens {
+    let access: String
+    let refresh: String?
+    let expiry: Date
+}
+
 /// Implements the Home Assistant username/password login flow
 /// (POST /auth/login_flow → /auth/token) and refresh-token handling.
 enum AuthService {
@@ -30,7 +36,7 @@ enum AuthService {
 
     static func obtainTokens(
         base: URL, username: String, password: String
-    ) async throws -> (access: String, refresh: String, expiry: Date) {
+    ) async throws -> AuthTokens {
         let clientId = clientID(for: base)
 
         let flow = try await postJSON(
@@ -38,7 +44,7 @@ enum AuthService {
             body: [
                 "client_id": clientId,
                 "handler": ["homeassistant", NSNull()],
-                "redirect_uri": clientId,
+                "redirect_uri": clientId
             ]
         )
         guard let flowId = flow["flow_id"] as? String else {
@@ -50,7 +56,7 @@ enum AuthService {
             body: [
                 "client_id": clientId,
                 "username": username,
-                "password": password,
+                "password": password
             ]
         )
 
@@ -59,10 +65,10 @@ enum AuthService {
             let tokens = try await requestToken(base: base, parameters: [
                 "grant_type": "authorization_code",
                 "code": code,
-                "client_id": clientId,
+                "client_id": clientId
             ])
-            guard let refresh = tokens.refresh else { throw AuthError.invalidResponse }
-            return (tokens.access, refresh, tokens.expiry)
+            guard tokens.refresh != nil else { throw AuthError.invalidResponse }
+            return tokens
         }
         if let stepId = step["step_id"] as? String, stepId.lowercased().contains("mfa") {
             throw AuthError.mfaRequired
@@ -76,20 +82,19 @@ enum AuthService {
 
     static func refreshAccessToken(
         base: URL, refreshToken: String
-    ) async throws -> (access: String, expiry: Date) {
-        let tokens = try await requestToken(base: base, parameters: [
+    ) async throws -> AuthTokens {
+        try await requestToken(base: base, parameters: [
             "grant_type": "refresh_token",
             "refresh_token": refreshToken,
-            "client_id": clientID(for: base),
+            "client_id": clientID(for: base)
         ])
-        return (tokens.access, tokens.expiry)
     }
 
     // MARK: - Helpers
 
     private static func requestToken(
         base: URL, parameters: [String: String]
-    ) async throws -> (access: String, refresh: String?, expiry: Date) {
+    ) async throws -> AuthTokens {
         var request = URLRequest(url: base.appendingPathComponent("auth/token"))
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -108,7 +113,11 @@ enum AuthService {
             throw AuthError.invalidResponse
         }
         let expiresIn = (object["expires_in"] as? Double) ?? 1800
-        return (access, object["refresh_token"] as? String, Date().addingTimeInterval(expiresIn))
+        return AuthTokens(
+            access: access,
+            refresh: object["refresh_token"] as? String,
+            expiry: Date().addingTimeInterval(expiresIn)
+        )
     }
 
     private static func postJSON(_ url: URL, body: [String: Any]) async throws -> [String: Any] {
@@ -131,12 +140,11 @@ enum AuthService {
     private static func formEncode(_ parameters: [String: String]) -> Data {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
-        return parameters
+        let encoded = parameters
             .map { key, value in
-                let encoded = value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
-                return "\(key)=\(encoded)"
+                "\(key)=\(value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value)"
             }
             .joined(separator: "&")
-            .data(using: .utf8) ?? Data()
+        return Data(encoded.utf8)
     }
 }

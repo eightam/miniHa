@@ -62,18 +62,49 @@ The link form also works outside the QR code — sent via AirDrop, iMessage, or
 email, tapping it opens miniHA and applies the configuration. Scanning or
 opening a new payload simply replaces the current one.
 
+### Encrypted payloads
+
+To keep credentials out of the QR code itself, the payload can be wrapped in
+an encrypted envelope, protected by a passphrase. When miniHA scans such a
+code it asks for the passphrase once, decrypts the payload, and continues as
+normal. The envelope replaces the plain JSON above (in the QR code or the
+`c=` link parameter alike):
+
+```json
+{
+  "v": 1,
+  "enc": "aes-256-gcm",
+  "kdf": "pbkdf2-sha256",
+  "iter": 310000,
+  "salt": "<base64url, 16 bytes>",
+  "iv": "<base64url, 12 bytes>",
+  "data": "<base64url ciphertext + GCM tag>"
+}
+```
+
+The AES-256 key is derived from the passphrase with PBKDF2-SHA256 using
+`iter` rounds and `salt`; `data` is the plain payload JSON encrypted with
+AES-256-GCM under `iv`, with the 16-byte GCM tag appended. The QR generator
+produces this format whenever a passphrase is entered — which is the
+recommended way to create setup codes.
+
 ## Generating a setup QR code
 
 Open [`tools/qr-generator.html`](tools/qr-generator.html) in a browser (double
 click the file — everything runs locally, credentials never leave the page),
 fill in the form, and scan the generated code with miniHA.
 
-Alternatively from the command line:
+Alternatively from the command line (encrypted; drop the `encrypt` step and
+use `payload` directly for an unencrypted code):
 
 ```bash
-pip install qrcode
+pip install qrcode cryptography
 python3 - <<'EOF'
-import base64, json, qrcode
+import base64, json, os, qrcode
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+from cryptography.hazmat.primitives import hashes
+
 payload = {
     "v": 1,
     "name": "Home",
@@ -82,7 +113,19 @@ payload = {
     "dashboard": "/lovelace/home",
     "hide_sidebar": True,
 }
-data = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+passphrase = "correct horse battery staple"
+
+def b64url(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+salt, iv, iterations = os.urandom(16), os.urandom(12), 310_000
+key = PBKDF2HMAC(hashes.SHA256(), 32, salt, iterations).derive(passphrase.encode())
+envelope = {
+    "v": 1, "enc": "aes-256-gcm", "kdf": "pbkdf2-sha256", "iter": iterations,
+    "salt": b64url(salt), "iv": b64url(iv),
+    "data": b64url(AESGCM(key).encrypt(iv, json.dumps(payload).encode(), None)),
+}
+data = b64url(json.dumps(envelope).encode())
 qrcode.make(f"miniha://setup?c={data}").save("miniha-setup.png")
 EOF
 ```
@@ -95,6 +138,17 @@ user that only has access to what the dashboard needs.
 
 Open `MiniHA.xcodeproj` in Xcode 16 or newer, select your signing team, and
 run on a device or simulator (iOS 16+). There are no external dependencies.
+
+## Linting
+
+Swift sources are linted with [SwiftLint](https://github.com/realm/SwiftLint)
+(configuration in `.swiftlint.yml`); a GitHub Actions workflow runs it in
+strict mode on every pull request. Locally:
+
+```bash
+brew install swiftlint
+swiftlint lint --strict
+```
 
 ## How it works
 
@@ -117,5 +171,7 @@ run on a device or simulator (iOS 16+). There are no external dependencies.
   flow — use a long-lived access token instead.
 - Self-signed TLS certificates are not trusted; use plain HTTP locally or a
   valid certificate.
-- The setup QR code contains credentials in cleartext — treat it like a key to
-  your home and only share it with people you trust.
+- An **unencrypted** setup QR code contains credentials in cleartext — treat
+  it like a key to your home. Prefer passphrase-encrypted codes (the default
+  recommendation in the generator); on the device itself, the configuration
+  is always stored in the iOS Keychain.

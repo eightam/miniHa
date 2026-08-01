@@ -15,7 +15,7 @@ enum WebViewScripts {
 
         var tokens: [String: Any] = [
             "token_type": "Bearer",
-            "hassUrl": hassUrl,
+            "hassUrl": hassUrl
         ]
         if let token = connection.token {
             // Long-lived access tokens are valid for 10 years; a far-future
@@ -36,10 +36,10 @@ enum WebViewScripts {
             return nil
         }
 
-        guard let data = try? JSONSerialization.data(withJSONObject: tokens),
-              let json = String(data: data, encoding: .utf8) else {
+        guard let data = try? JSONSerialization.data(withJSONObject: tokens) else {
             return nil
         }
+        let json = String(decoding: data, as: UTF8.self)
 
         return tokenTemplate
             .replacingOccurrences(of: "__TOKENS__", with: json)

@@ -1,0 +1,26 @@
+included:
+  - MiniHA
+
+opt_in_rules:
+  - empty_count
+  - closure_spacing
+  - contains_over_first_not_nil
+  - redundant_nil_coalescing
+  - toggle_bool
+  - unneeded_parentheses_in_closure_argument
+
+line_length:
+  warning: 140
+  error: 200
+
+function_body_length:
+  warning: 60
+  error: 100
+
+identifier_name:
+  min_length: 2
+
+# The injected JS/CSS templates live in one type by design.
+type_body_length:
+  warning: 300
+  error: 500

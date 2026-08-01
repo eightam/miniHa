@@ -118,7 +118,7 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
         NSLayoutConstraint.activate([
             label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 32),
-            label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -32),
+            label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -32)
         ])
     }
 
