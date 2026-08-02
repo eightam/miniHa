@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "miniHA Setup QR",
+        "description": "Adds a \"miniHA Setup\" panel to the sidebar for generating setup QR codes. Only administrators can open it."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "miniHA Setup QR is already set up."
+    }
+  }
+}

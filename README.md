@@ -10,6 +10,10 @@ sidebar maze, no settings to get lost in.
 - **QR / link setup.** All connection info (URLs, credentials, dashboard,
   display options) is delivered by a custom QR code or a `miniha://` link —
   nothing to type on the phone.
+- **Codes generated inside Home Assistant.** A HACS-installable panel
+  (`custom_components/miniha_qr`) generates the setup codes from your own
+  instance: URLs and dashboards are prefilled, the access token is created on
+  request, and the values are remembered for next time.
 - **Local & remote.** Both a local and a remote URL can be configured; the app
   automatically uses the local one when reachable and falls back to remote.
 - **Token or username/password.** Authenticates with a long-lived access token
@@ -90,9 +94,54 @@ recommended way to create setup codes.
 
 ## Generating a setup QR code
 
+### From inside Home Assistant (recommended)
+
+The repository doubles as a Home Assistant integration that adds a **miniHA
+Setup** panel to the sidebar, so setup codes are generated where the data
+already lives — the panel prefills your instance's internal and external URLs,
+lists your dashboards and their views in a dropdown, and can create the
+long-lived access token for you with one click.
+
+Install it through [HACS](https://hacs.xyz):
+
+1. HACS → ⋮ → **Custom repositories**
+2. Repository `https://github.com/eightam/miniHa`, type **Integration**
+3. Install **miniHA Setup QR**, then restart Home Assistant
+4. Settings → Devices & Services → **Add integration** → *miniHA Setup QR*
+
+**miniHA Setup** then appears in the sidebar for administrators. Fill in the
+form, press **Generate QR code**, and scan it with the app. **Save as defaults**
+stores the URLs, dashboard and display options for next time — credentials are
+never stored and never leave the browser: the payload is built, encrypted and
+rendered client-side, and the Home Assistant server only ever sees the
+non-secret defaults you explicitly save.
+
+HACS tracks the public repository and offers each new release in its update
+list. To have updates install themselves, automate the `update` entity HACS
+creates for this repository — look up its exact entity id under **Developer
+tools → States**, then:
+
+```yaml
+automation:
+  - alias: Auto-update miniHA Setup QR
+    triggers:
+      - trigger: state
+        entity_id: update.miniha_setup_qr_update
+        to: "on"
+    actions:
+      - action: update.install
+        target:
+          entity_id: update.miniha_setup_qr_update
+```
+
+### Without Home Assistant
+
 Open [`tools/qr-generator.html`](tools/qr-generator.html) in a browser (double
 click the file — everything runs locally, credentials never leave the page),
-fill in the form, and scan the generated code with miniHA.
+fill in the form, and scan the generated code with miniHA. Keep the file inside
+a checkout of this repository: it loads the QR encoder and the shared payload
+code from `custom_components/miniha_qr/frontend/`, so it works offline but not
+on its own.
 
 Alternatively from the command line (encrypted; drop the `encrypt` step and
 use `payload` directly for an unencrypted code):
