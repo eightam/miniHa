@@ -7,9 +7,10 @@ struct SetupView: View {
     var body: some View {
         VStack(spacing: 16) {
             Spacer()
-            Image(systemName: "house.fill")
-                .font(.system(size: 56, weight: .light))
-                .foregroundStyle(Color.accentColor)
+            Image("HomeLogo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 64, height: 64)
             Text("miniHA")
                 .font(.largeTitle.weight(.semibold))
             Text("Scan the setup QR code generated for your Home Assistant to get started.")
