@@ -171,10 +171,20 @@ extension HAConnection {
         guard let url = URL(string: cleaned),
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
-              url.host != nil else {
+              let host = url.host else {
             return nil
         }
-        return url
+        // Scheme and host are case-insensitive, but WebKit reports them
+        // lowercased — so anything comparing this URL against a page's actual
+        // location (navigation policy, injected origin checks) needs the same
+        // form. Hosts do arrive mixed-case in the wild, e.g. Homeway's
+        // `shared-<ID>.homeway.io`.
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        components.scheme = scheme
+        components.host = host.lowercased()
+        return components.url
     }
 
     static func normalizeDashboardPath(_ value: String) -> String {

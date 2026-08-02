@@ -10,7 +10,7 @@ struct SetupView: View {
             Image("HomeLogo")
                 .resizable()
                 .scaledToFit()
-                .frame(width: 64, height: 64)
+                .frame(width: 88, height: 88)
             Text("miniHA")
                 .font(.largeTitle.weight(.semibold))
             Text("Scan the setup QR code generated for your Home Assistant to get started.")

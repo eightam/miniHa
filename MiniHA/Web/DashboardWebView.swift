@@ -96,12 +96,20 @@ struct DashboardWebView: UIViewRepresentable {
                 UIApplication.shared.open(url)
                 return
             }
-            if url.host == lastRequest?.url.host || navigationAction.targetFrame == nil {
+            if isConfiguredHost(url) || navigationAction.targetFrame == nil {
                 decisionHandler(.allow)
                 return
             }
             decisionHandler(.cancel)
             UIApplication.shared.open(url)
+        }
+
+        /// Hosts are case-insensitive and WebKit reports them lowercased, so a
+        /// plain `==` against the configured URL sends the instance's own pages
+        /// to Safari whenever the hostname was written with capitals.
+        private func isConfiguredHost(_ url: URL) -> Bool {
+            guard let host = url.host, let configured = lastRequest?.url.host else { return false }
+            return host.caseInsensitiveCompare(configured) == .orderedSame
         }
 
         func webView(
@@ -112,7 +120,7 @@ struct DashboardWebView: UIViewRepresentable {
         ) -> WKWebView? {
             // target=_blank: same-host pages load in place, others go to Safari.
             if let url = navigationAction.request.url {
-                if url.host == lastRequest?.url.host {
+                if isConfiguredHost(url) {
                     webView.load(navigationAction.request)
                 } else {
                     UIApplication.shared.open(url)

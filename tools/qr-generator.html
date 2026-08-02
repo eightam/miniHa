@@ -4,15 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>miniHA — Setup QR Generator</title>
-<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+<!--
+  Standalone version of the generator. Everything is loaded from disk, so the
+  page works offline; the sources are shared with the Home Assistant panel in
+  custom_components/miniha_qr/frontend/.
+-->
+<script src="../custom_components/miniha_qr/frontend/qrcode-generator.js"></script>
+<script src="../custom_components/miniha_qr/frontend/miniha-setup-core.js"></script>
 <style>
   :root {
     color-scheme: light dark;
     --bg: #f2f2f7; --card: #ffffff; --text: #1c1c1e; --muted: #6e6e73;
-    --accent: #03a9f4; --border: rgba(0,0,0,0.08);
+    --accent: #03a9f4; --border: rgba(0,0,0,0.08); --error: #d92b2b;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #000; --card: #1c1c1e; --text: #f2f2f7; --muted: #98989e; --border: rgba(255,255,255,0.1); }
+    :root { --bg: #000; --card: #1c1c1e; --text: #f2f2f7; --muted: #98989e; --border: rgba(255,255,255,0.1); --error: #ff6b6b; }
   }
   * { box-sizing: border-box; }
   body {
@@ -42,6 +48,7 @@
   #qr svg { width: 100%; max-width: 320px; height: auto; }
   #link { word-break: break-all; font-family: ui-monospace, monospace; font-size: 12px; color: var(--muted); margin-top: 12px; }
   #output { display: none; }
+  #error { display: none; margin-top: 14px; font-size: 14px; color: var(--error); line-height: 1.45; }
   .warn { font-size: 12px; color: var(--muted); margin-top: 16px; line-height: 1.5; }
 </style>
 </head>
@@ -88,6 +95,7 @@
     <input type="password" id="passphrase" autocomplete="off" placeholder="Leave empty for an unencrypted code">
 
     <button id="generate">Generate QR Code</button>
+    <p id="error"></p>
   </div>
 
   <div class="card" id="output">
@@ -114,84 +122,58 @@
   function value(id) { return document.getElementById(id).value.trim(); }
   function checked(id) { return document.getElementById(id).checked; }
 
-  function base64url(text) {
-    var bytes = new TextEncoder().encode(text);
-    var binary = "";
-    bytes.forEach(function (b) { binary += String.fromCharCode(b); });
-    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
-
-  // AES-256-GCM with a PBKDF2-SHA256 derived key; mirrors SetupCrypto in the app.
-  async function encryptPayload(json, passphrase) {
-    var encoder = new TextEncoder();
-    var salt = crypto.getRandomValues(new Uint8Array(16));
-    var iv = crypto.getRandomValues(new Uint8Array(12));
-    var iterations = 310000;
-    var keyMaterial = await crypto.subtle.importKey(
-      "raw", encoder.encode(passphrase), "PBKDF2", false, ["deriveKey"]);
-    var key = await crypto.subtle.deriveKey(
-      { name: "PBKDF2", salt: salt, iterations: iterations, hash: "SHA-256" },
-      keyMaterial, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
-    var ciphertext = new Uint8Array(
-      await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, key, encoder.encode(json)));
-    return {
-      v: 1,
-      enc: "aes-256-gcm",
-      kdf: "pbkdf2-sha256",
-      iter: iterations,
-      salt: base64urlBytes(salt),
-      iv: base64urlBytes(iv),
-      data: base64urlBytes(ciphertext)
-    };
-  }
-
-  function base64urlBytes(bytes) {
-    var binary = "";
-    bytes.forEach(function (b) { binary += String.fromCharCode(b); });
-    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  function showError(message) {
+    var box = document.getElementById("error");
+    box.textContent = message;
+    box.style.display = message ? "block" : "none";
+    if (message) { document.getElementById("output").style.display = "none"; }
   }
 
   var currentLink = "";
-  document.getElementById("generate").addEventListener("click", async function () {
-    var payload = { v: 1, name: value("name") || "Home" };
-    if (value("local")) payload.local = value("local");
-    if (value("remote")) payload.remote = value("remote");
-    if (!payload.local && !payload.remote) { alert("Enter at least one URL."); return; }
-    if (authtype.value === "token") {
-      if (!value("token")) { alert("Enter an access token."); return; }
-      payload.token = value("token");
-    } else {
-      if (!value("user") || !value("pass")) { alert("Enter username and password."); return; }
-      payload.user = value("user");
-      payload.pass = value("pass");
-    }
-    if (value("dashboard")) payload.dashboard = value("dashboard");
-    payload.hide_header = checked("hide_header");
-    payload.hide_sidebar = checked("hide_sidebar");
-    payload.minimal_theme = checked("minimal_theme");
-
-    var passphrase = document.getElementById("passphrase").value;
-    if (passphrase) {
-      if (!(crypto.subtle && crypto.subtle.encrypt)) {
-        alert("This browser does not support WebCrypto; open the page from a file or https URL.");
-        return;
+  document.getElementById("generate").addEventListener("click", function () {
+    showError("");
+    window.MiniHASetup.build({
+      name: value("name"),
+      local: value("local"),
+      remote: value("remote"),
+      authType: authtype.value,
+      token: value("token"),
+      user: value("user"),
+      pass: value("pass"),
+      dashboard: value("dashboard"),
+      hideHeader: checked("hide_header"),
+      hideSidebar: checked("hide_sidebar"),
+      minimalTheme: checked("minimal_theme"),
+      passphrase: document.getElementById("passphrase").value
+    }).then(function (result) {
+      currentLink = result.link;
+      var info = window.MiniHASetup.renderSetupQR(document.getElementById("qr"), result);
+      document.getElementById("link").textContent = currentLink;
+      document.getElementById("output").style.display = "";
+      if (info.content === "json") {
+        showError(
+          "This configuration is too long to fit in a link-style code, so the " +
+          "QR carries the raw payload — scan it from miniHA's own scanner, not " +
+          "the iOS Camera. Shorter URLs or no passphrase avoid this."
+        );
+        document.getElementById("output").style.display = "";
       }
-      payload = await encryptPayload(JSON.stringify(payload), passphrase);
-    }
-
-    currentLink = "miniha://setup?c=" + base64url(JSON.stringify(payload));
-
-    var qr = qrcode(0, "M");
-    qr.addData(currentLink);
-    qr.make();
-    document.getElementById("qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 4 });
-    document.getElementById("link").textContent = currentLink;
-    document.getElementById("output").style.display = "";
+    }).catch(function (err) {
+      showError(err && err.message ? err.message : String(err));
+    });
   });
 
   document.getElementById("copy").addEventListener("click", function () {
-    navigator.clipboard.writeText(currentLink);
+    if (navigator.clipboard) { navigator.clipboard.writeText(currentLink); }
   });
+
+  if (typeof window.MiniHASetup === "undefined" || typeof window.qrcode !== "function") {
+    showError(
+      "Could not load the generator's scripts. Keep tools/qr-generator.html " +
+      "inside the repository — it loads them from " +
+      "custom_components/miniha_qr/frontend/."
+    );
+  }
 </script>
 </body>
 </html>
