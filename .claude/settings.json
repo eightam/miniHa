@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "build-swift-apps": {
+      "source": {
+        "source": "github",
+        "repo": "Xopoko/build-swift-apps"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "build-swift-apps@build-swift-apps": true
+  }
+}

@@ -139,6 +139,12 @@ user that only has access to what the dashboard needs.
 Open `MiniHA.xcodeproj` in Xcode 16 or newer, select your signing team, and
 run on a device or simulator (iOS 16+). There are no external dependencies.
 
+When working on this repo with [Claude Code](https://claude.com/claude-code)
+on a Mac, the [build-swift-apps](https://github.com/Xopoko/build-swift-apps)
+plugin is preconfigured via `.claude/settings.json` — it provides skills for
+building, running on the simulator, debugging, and profiling the app (requires
+Xcode; accept the plugin prompt on first launch).
+
 ## Linting
 
 Swift sources are linted with [SwiftLint](https://github.com/realm/SwiftLint)
