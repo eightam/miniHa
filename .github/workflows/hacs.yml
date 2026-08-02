@@ -1,0 +1,29 @@
+name: Home Assistant
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Catches breakage from new Home Assistant / HACS releases.
+    - cron: "0 4 * * 1"
+
+jobs:
+  hassfest:
+    name: hassfest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    name: HACS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hacs/action@main
+        with:
+          category: integration
+          # The repository is added as a custom repository, so the extra
+          # checks HACS applies to its default store do not apply.
+          ignore: brands
