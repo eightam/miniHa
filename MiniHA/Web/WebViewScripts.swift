@@ -157,7 +157,8 @@ enum WebViewScripts {
     // MARK: - Helpers
 
     private static func origin(of url: URL) -> String? {
-        guard let scheme = url.scheme, let host = url.host else { return nil }
+        // Must match `window.location.origin` exactly, which is lowercased.
+        guard let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else { return nil }
         if let port = url.port {
             let isDefault = (scheme == "http" && port == 80) || (scheme == "https" && port == 443)
             if !isDefault { return "\(scheme)://\(host):\(port)" }
