@@ -31,6 +31,14 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Export compliance: miniHA decrypts setup payloads with AES-256-GCM
+	     (CryptoKit) under a PBKDF2-SHA256 key (CommonCrypto), stores config in
+	     the keychain and talks to Home Assistant over TLS. All of that is
+	     Apple-provided cryptography used for its intended purpose, with no
+	     custom cipher and no third-party crypto library, so the app is exempt
+	     and TestFlight need not ask on every build. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>miniHA uses the camera to scan the setup QR code.</string>
 	<key>NSLocalNetworkUsageDescription</key>
