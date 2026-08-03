@@ -80,7 +80,7 @@ struct DashboardContainerView: View {
             return
         }
         do {
-            let prepared = try await ensureAuth(base: base)
+            let prepared = try await store.ensureAccessToken(for: connection, base: base)
             guard let tokenScript = WebViewScripts.tokenInjection(base: base, connection: prepared) else {
                 phase = .failed("Could not prepare authentication for the dashboard.")
                 return
@@ -97,40 +97,5 @@ struct DashboardContainerView: View {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
             phase = .failed(error.localizedDescription)
         }
-    }
-
-    /// Makes sure a usable access token exists. Long-lived tokens pass
-    /// through; username/password credentials go through the login flow once
-    /// and are refreshed when close to expiry.
-    private func ensureAuth(base: URL) async throws -> HAConnection {
-        var updated = connection
-        if updated.token != nil { return updated }
-
-        if let expiry = updated.accessTokenExpiry, updated.accessToken != nil,
-           expiry > Date().addingTimeInterval(300) {
-            return updated
-        }
-
-        if let refresh = updated.refreshToken {
-            do {
-                let result = try await AuthService.refreshAccessToken(base: base, refreshToken: refresh)
-                updated.accessToken = result.access
-                updated.accessTokenExpiry = result.expiry
-                store.save(updated)
-                return updated
-            } catch {
-                // Refresh token revoked or invalid — fall back to a full login.
-            }
-        }
-
-        guard let username = updated.username, let password = updated.password else {
-            throw SetupError.missingCredentials
-        }
-        let result = try await AuthService.obtainTokens(base: base, username: username, password: password)
-        updated.accessToken = result.access
-        updated.refreshToken = result.refresh
-        updated.accessTokenExpiry = result.expiry
-        store.save(updated)
-        return updated
     }
 }
