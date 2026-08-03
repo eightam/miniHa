@@ -25,5 +25,7 @@ jobs:
         with:
           category: integration
           # The repository is added as a custom repository, so the extra
-          # checks HACS applies to its default store do not apply.
-          ignore: brands
+          # checks HACS applies to its default store do not apply. These are
+          # all requirements for inclusion in the default store only:
+          # https://hacs.xyz/docs/publish/include#check-repository
+          ignore: brands description topics

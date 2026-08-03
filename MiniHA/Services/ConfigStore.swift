@@ -76,4 +76,40 @@ final class ConfigStore: ObservableObject {
     func cancelPendingDecryption() {
         pendingEncrypted = nil
     }
+
+    /// Makes sure `connection` has a usable access token for `base`, and
+    /// returns the updated copy. Long-lived tokens pass through; credentials
+    /// from a username/password setup go through the login flow once and are
+    /// refreshed when close to expiry.
+    func ensureAccessToken(for connection: HAConnection, base: URL) async throws -> HAConnection {
+        var updated = connection
+        if updated.token != nil { return updated }
+
+        if let expiry = updated.accessTokenExpiry, updated.accessToken != nil,
+           expiry > Date().addingTimeInterval(300) {
+            return updated
+        }
+
+        if let refresh = updated.refreshToken {
+            do {
+                let result = try await AuthService.refreshAccessToken(base: base, refreshToken: refresh)
+                updated.accessToken = result.access
+                updated.accessTokenExpiry = result.expiry
+                save(updated)
+                return updated
+            } catch {
+                // Refresh token revoked or invalid — fall back to a full login.
+            }
+        }
+
+        guard let username = updated.username, let password = updated.password else {
+            throw SetupError.missingCredentials
+        }
+        let result = try await AuthService.obtainTokens(base: base, username: username, password: password)
+        updated.accessToken = result.access
+        updated.refreshToken = result.refresh
+        updated.accessTokenExpiry = result.expiry
+        save(updated)
+        return updated
+    }
 }

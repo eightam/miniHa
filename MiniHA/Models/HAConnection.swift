@@ -34,6 +34,10 @@ struct HAConnection: Codable, Equatable {
 
     var hasURL: Bool { localURL != nil || remoteURL != nil }
     var hasCredentials: Bool { token != nil || (username != nil && password != nil) }
+
+    /// The token to authenticate API and WebSocket calls with: the long-lived
+    /// one when configured, otherwise the one obtained through the login flow.
+    var bearerToken: String? { token ?? accessToken }
 }
 
 enum SetupError: LocalizedError {
